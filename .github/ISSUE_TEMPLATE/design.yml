@@ -1,0 +1,36 @@
+name: 設計の相談（design）
+description: 決めたいことがある Issue（実装の前の検討）
+title: "[design] "
+labels: ["design"]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: 決めたいこと
+    validations:
+      required: true
+  - type: textarea
+    id: options
+    attributes:
+      label: 選択肢
+      description: 各案の利点と欠点。
+      placeholder: |
+        ### 案 A
+        ### 案 B
+    validations:
+      required: true
+  - type: dropdown
+    id: adr
+    attributes:
+      label: 決まったら ADR を書くか
+      description: 大きな決定（Mod の切り出し、依存の向きなど）は ADR にする。
+      options:
+        - 書く
+        - 書かない（計画書の更新だけ）
+        - 未定
+    validations:
+      required: true
+  - type: input
+    id: related
+    attributes:
+      label: 関連する計画書・Issue

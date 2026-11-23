@@ -1,0 +1,55 @@
+name: 機能・改善（feature）
+description: Mod の機能追加や改善の Issue
+title: "[feature] "
+labels: ["feature"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        コードを変える Issue は、そのリポジトリに作ります。担当リポジトリが未定なら `mc-planning` に作ってください。
+  - type: textarea
+    id: purpose
+    attributes:
+      label: 目的
+      description: なぜ必要か。何を解決したいか。
+    validations:
+      required: true
+  - type: input
+    id: series
+    attributes:
+      label: 区分（Series）
+      description: 区分の定義は org 内の設計資料を参照。
+    validations:
+      required: true
+  - type: textarea
+    id: player-experience
+    attributes:
+      label: プレイヤーの体験
+      description: 入手 → 作成 → 使用 → 制約の流れで、プレイヤーに何が見えるか。
+    validations:
+      required: true
+  - type: dropdown
+    id: side
+    attributes:
+      label: Client / Server
+      options:
+        - Client
+        - Server
+        - 両方
+    validations:
+      required: true
+  - type: input
+    id: planning-doc
+    attributes:
+      label: 関連する計画書
+      description: "`mc-planning` にある計画書へのリンク。まだ無ければ「なし」。"
+      placeholder: https://github.com/nnsn-mc-mod/mc-planning/...
+  - type: textarea
+    id: done
+    attributes:
+      label: 完了条件
+      description: チェックリストで書く。
+      placeholder: |
+        - [ ] 
+    validations:
+      required: true

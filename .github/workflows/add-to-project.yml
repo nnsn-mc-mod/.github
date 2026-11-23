@@ -1,0 +1,63 @@
+# 新しい Issue を org の Project に追加する（reusable workflow）。
+#
+# GitHub Free の org では Project の built-in の Auto-add が 1 リポジトリ分しか使えないため、
+# 各リポジトリから actions/add-to-project を呼ぶ。各リポジトリの .github/workflows/add-to-project.yml から次のように呼ぶ:
+#
+#   on:
+#     issues:
+#       types: [opened]
+#   jobs:
+#     add-to-project:
+#       uses: <org>/.github/.github/workflows/add-to-project.yml@main
+#       with:
+#         project-url: ${{ vars.ADD_TO_PROJECT_URL }}
+#       secrets:
+#         add-to-project-token: ${{ secrets.ADD_TO_PROJECT_TOKEN }}
+#
+# - project-url: https://github.com/orgs/<org>/projects/<番号>
+# - add-to-project-token: Project に書き込める personal access token
+#   （fine-grained なら Organization permissions の Projects を read and write、Repository permissions の Issues を read-only）。
+#   GITHUB_TOKEN では org の Project に書き込めない。
+# - project-url か token のどちらかが空なら、何もせずに成功で終わる（設定前のリポジトリで失敗させないため）。
+
+name: add-to-project
+
+on:
+  workflow_call:
+    inputs:
+      project-url:
+        description: 追加先の Project の URL。空ならスキップする
+        type: string
+        required: false
+        default: ''
+    secrets:
+      add-to-project-token:
+        description: Project に書き込める personal access token。空ならスキップする
+        required: false
+
+permissions: {}
+
+jobs:
+  add-to-project:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: 設定を確認
+        id: config
+        env:
+          PROJECT_URL: ${{ inputs.project-url }}
+          TOKEN: ${{ secrets.add-to-project-token }}
+        run: |
+          if [[ -z "${PROJECT_URL}" || -z "${TOKEN}" ]]; then
+            echo "::notice::project-url か add-to-project-token が未設定なので、Project への追加をスキップします"
+            echo "enabled=false" >> "${GITHUB_OUTPUT}"
+          else
+            echo "enabled=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Project に追加
+        if: steps.config.outputs.enabled == 'true'
+        uses: actions/add-to-project@v2
+        with:
+          project-url: ${{ inputs.project-url }}
+          github-token: ${{ secrets.add-to-project-token }}

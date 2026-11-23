@@ -1,0 +1,199 @@
+# Mod リポジトリ共通の CI（reusable workflow）。
+#
+# 各 Mod のリポジトリの .github/workflows/ci.yml から次のように呼ぶ:
+#
+#   jobs:
+#     ci:
+#       uses: <org>/.github/.github/workflows/mod-ci.yml@main
+#       with:
+#         client-gametest: true
+#       secrets:
+#         required-mods-token: ${{ secrets.REQUIRED_MODS_TOKEN }}
+#
+# ジョブ:
+# - build: ./gradlew build（単体テストとサーバ GameTest を含む）と、データ生成物に差分がないことの確認
+# - client-gametest: ./gradlew runClientGameTest（Xvfb）。input client-gametest で無効にできる
+#
+# 前提 Mod:
+# - 呼び出し側の gradle.properties の requiredMod.<リポジトリ名>=<バージョン> を読み、
+#   同じ owner の <リポジトリ名> の tag v<バージョン> を、呼び出し側のリポジトリの隣のディレクトリに clone する。
+#   呼び出し側の settings.gradle が隣のディレクトリを includeBuild する。
+# - 前提 Mod のリポジトリが private のときは、読み取り用の token を secret required-mods-token で渡す。
+# - requiredMod. の行が 0 個なら何もしない（token も不要）。
+
+name: mod-ci
+
+on:
+  workflow_call:
+    inputs:
+      client-gametest:
+        description: クライアント GameTest（Xvfb）のジョブを実行するか。実行枠を節約したいときは false にする
+        type: boolean
+        required: false
+        default: true
+      datagen-check:
+        description: ./gradlew runDatagen の生成物に、commit 済みのものとの差分がないことを確認するか
+        type: boolean
+        required: false
+        default: true
+      java-version:
+        description: Java のバージョン（Gradle の daemon も含めてこれで動かす）
+        type: string
+        required: false
+        default: '25'
+      required-mods-owner:
+        description: 前提 Mod のリポジトリの owner。空なら呼び出し側のリポジトリと同じ owner
+        type: string
+        required: false
+        default: ''
+    secrets:
+      required-mods-token:
+        description: 前提 Mod の private リポジトリを読むための token（Contents の読み取りだけ）。前提 Mod が 0 個なら不要
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: self
+    steps:
+      - &checkout-self
+        name: リポジトリを checkout
+        uses: actions/checkout@v6
+        with:
+          path: self
+          persist-credentials: false
+
+      - &setup-java
+        name: JDK をセットアップ
+        uses: actions/setup-java@v5
+        with:
+          distribution: microsoft
+          java-version: ${{ inputs.java-version }}
+
+      - &setup-gradle
+        name: Gradle をセットアップ（wrapper の検証とキャッシュ）
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          # 既定の enhanced は private リポジトリでは preview 扱いの商用サービスなので、actions/cache ベースの basic を使う
+          cache-provider: basic
+
+      - &checkout-required-mods
+        name: 前提 Mod を checkout
+        env:
+          REQUIRED_MODS_TOKEN: ${{ secrets.required-mods-token }}
+          REQUIRED_MODS_OWNER: ${{ inputs.required-mods-owner || github.repository_owner }}
+        run: |
+          set -euo pipefail
+          found=0
+          while IFS= read -r line; do
+            # requiredMod.<リポジトリ名>=<バージョン>（前後の空白は無視）
+            key="${line%%=*}"
+            value="${line#*=}"
+            repo="$(echo "${key#*requiredMod.}" | xargs)"
+            version="$(echo "${value}" | xargs)"
+            if [[ ! "${repo}" =~ ^[A-Za-z0-9._-]+$ ]] || [[ ! "${version}" =~ ^[A-Za-z0-9._+-]+$ ]]; then
+              echo "::error file=gradle.properties::requiredMod の行を解釈できません: ${line}"
+              exit 1
+            fi
+            found=$((found + 1))
+            if [[ -z "${REQUIRED_MODS_TOKEN}" ]]; then
+              echo "::error::前提 Mod ${repo} を取得するには secret required-mods-token が必要です"
+              exit 1
+            fi
+            auth="$(printf 'x-access-token:%s' "${REQUIRED_MODS_TOKEN}" | base64 -w0)"
+            echo "::add-mask::${auth}"
+            echo "前提 Mod ${REQUIRED_MODS_OWNER}/${repo} の tag v${version} を ../${repo} に checkout します"
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+              clone --quiet --depth 1 --branch "v${version}" \
+              "https://github.com/${REQUIRED_MODS_OWNER}/${repo}.git" "../${repo}"
+          done < <(grep -E '^[[:space:]]*requiredMod\.[^=]+=' gradle.properties || true)
+          echo "前提 Mod: ${found} 個"
+
+      - name: build（単体テストとサーバ GameTest）
+        run: ./gradlew build --stacktrace
+
+      - name: データ生成物に差分がないことを確認
+        if: inputs.datagen-check
+        run: |
+          set -euo pipefail
+          ./gradlew runDatagen --stacktrace
+          readarray -d '' files < <(git ls-files --modified --others --exclude-standard -z)
+          if [[ ${#files[@]} -eq 0 ]]; then
+            exit 0
+          fi
+          for f in "${files[@]}"; do
+            echo "::error file=${f},title=Datagen::./gradlew runDatagen で再生成して commit してください"
+          done
+          git status --short
+          exit 1
+
+      - name: 失敗時にレポートを保存
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-reports
+          path: |
+            self/build/reports/
+            self/build/test-results/
+            self/build/run/gameTest/logs/
+            self/run/datagen/logs/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: jar を保存
+        uses: actions/upload-artifact@v7
+        with:
+          name: libs
+          path: self/build/libs/
+          retention-days: 7
+
+  client-gametest:
+    if: inputs.client-gametest
+    runs-on: ubuntu-24.04
+    # 描画まわりの不具合で終わらなくなることがある（mesa-vulkan-drivers がないとハングする）ので上限を決めておく
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: self
+    steps:
+      - *checkout-self
+      - *setup-java
+      - *setup-gradle
+      - *checkout-required-mods
+
+      - name: 描画用のパッケージを導入
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb mesa-vulkan-drivers
+
+      # GitHub Actions では環境変数 CI=true が付くので、Loom が xvfb-run で起動する
+      - name: クライアント GameTest
+        run: ./gradlew runClientGameTest --stacktrace
+
+      - name: スクリーンショットを保存
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: client-gametest-screenshots
+          path: self/build/run/clientGameTest/screenshots/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: 失敗時にログを保存
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: client-gametest-logs
+          path: |
+            self/build/run/clientGameTest/logs/
+            self/build/run/clientGameTest/crash-reports/
+          if-no-files-found: ignore
+          retention-days: 7

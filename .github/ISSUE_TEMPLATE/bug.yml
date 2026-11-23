@@ -1,0 +1,63 @@
+name: 不具合（bug）
+description: 動作の不具合の報告
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: 何が起きたか
+      description: 期待した動作と、実際の動作。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 再現手順
+      placeholder: |
+        1. 
+        2. 
+    validations:
+      required: true
+  - type: input
+    id: minecraft-version
+    attributes:
+      label: Minecraft のバージョン
+    validations:
+      required: true
+  - type: input
+    id: loader-version
+    attributes:
+      label: Fabric Loader のバージョン
+    validations:
+      required: true
+  - type: input
+    id: api-version
+    attributes:
+      label: Fabric API のバージョン
+    validations:
+      required: true
+  - type: input
+    id: mod-version
+    attributes:
+      label: Mod のバージョン
+      description: 複数の Mod が関係するなら、すべて書く。
+    validations:
+      required: true
+  - type: dropdown
+    id: side
+    attributes:
+      label: Client か Server か
+      options:
+        - Client
+        - Server
+        - 両方
+        - 不明
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: ログ
+      description: latest.log やクラッシュレポートの該当部分。
+      render: text
