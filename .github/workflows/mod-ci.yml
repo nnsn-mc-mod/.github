@@ -145,14 +145,14 @@ jobs:
             self/build/run/gameTest/logs/
             self/run/datagen/logs/
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 3
 
       - name: jar を保存
         uses: actions/upload-artifact@v7
         with:
           name: libs
           path: self/build/libs/
-          retention-days: 7
+          retention-days: 3
 
   client-gametest:
     if: inputs.client-gametest
@@ -185,7 +185,7 @@ jobs:
           name: client-gametest-screenshots
           path: self/build/run/clientGameTest/screenshots/
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 3
 
       - name: 失敗時にログを保存
         if: failure()
@@ -196,4 +196,4 @@ jobs:
             self/build/run/clientGameTest/logs/
             self/build/run/clientGameTest/crash-reports/
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 3
