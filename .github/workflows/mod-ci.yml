@@ -13,6 +13,10 @@
 # ジョブ:
 # - build: ./gradlew build（単体テストとサーバ GameTest を含む）と、データ生成物に差分がないことの確認
 # - client-gametest: ./gradlew runClientGameTest（Xvfb）。input client-gametest で無効にできる
+#   input client-gametest-shards を 2 以上にすると、組（shard）ごとの並列のジョブに分け、
+#   それぞれ ./gradlew runClientGameTest -PclientGameTestShard=<番号>/<組の数> を実行する。
+#   組の分け方は Mod の側で持つ（このプロパティに対応した Mod だけが使える。対応していない Mod では、どのジョブも全部を走らせる）。
+#   ジョブの名前は、1 のとき client-gametest（従来どおり）、2 以上のとき client-gametest (<番号>/<組の数>)
 #
 # 前提 Mod:
 # - 呼び出し側の gradle.properties の requiredMod.<リポジトリ名>=<バージョン> を読み、
@@ -31,6 +35,11 @@ on:
         type: boolean
         required: false
         default: true
+      client-gametest-shards:
+        description: クライアント GameTest を分ける組の数（1〜4）。2 以上は、Gradle のプロパティ clientGameTestShard に対応した Mod だけで使う
+        type: number
+        required: false
+        default: 1
       datagen-check:
         description: ./gradlew runDatagen の生成物に、commit 済みのものとの差分がないことを確認するか
         type: boolean
@@ -156,6 +165,14 @@ jobs:
 
   client-gametest:
     if: inputs.client-gametest
+    # 組が 1 つのときは従来と同じ名前（client-gametest）にする
+    name: ${{ inputs.client-gametest-shards > 1 && format('client-gametest ({0}/{1})', matrix.shard, inputs.client-gametest-shards) || 'client-gametest' }}
+    strategy:
+      # 1 つの組が落ちても、ほかの組は最後まで走らせる（スクリーンショットとログをそろえるため）
+      fail-fast: false
+      matrix:
+        # 式では数から範囲を作れないので、組の数ごとの並びを表から引く（1〜4 以外は値が無く、matrix を作れずに失敗する）
+        shard: ${{ fromJSON('{"1":[1],"2":[1,2],"3":[1,2,3],"4":[1,2,3,4]}')[format('{0}', inputs.client-gametest-shards)] }}
     runs-on: ubuntu-24.04
     # 描画まわりの不具合で終わらなくなることがある（mesa-vulkan-drivers がないとハングする）ので上限を決めておく
     timeout-minutes: 30
@@ -176,13 +193,23 @@ jobs:
 
       # GitHub Actions では環境変数 CI=true が付くので、Loom が xvfb-run で起動する
       - name: クライアント GameTest
-        run: ./gradlew runClientGameTest --stacktrace
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ inputs.client-gametest-shards }}
+        run: |
+          set -euo pipefail
+          if [[ "${SHARDS}" -gt 1 ]]; then
+            ./gradlew runClientGameTest --stacktrace "-PclientGameTestShard=${SHARD}/${SHARDS}"
+          else
+            ./gradlew runClientGameTest --stacktrace
+          fi
 
       - name: スクリーンショットを保存
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: client-gametest-screenshots
+          # 組ごとに別の名前にする（同じ run の中で artifact の名前は重ねられない）。組が 1 つのときは従来どおり
+          name: client-gametest-screenshots${{ inputs.client-gametest-shards > 1 && format('-{0}of{1}', matrix.shard, inputs.client-gametest-shards) || '' }}
           path: self/build/run/clientGameTest/screenshots/
           if-no-files-found: warn
           retention-days: 3
@@ -191,7 +218,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: client-gametest-logs
+          name: client-gametest-logs${{ inputs.client-gametest-shards > 1 && format('-{0}of{1}', matrix.shard, inputs.client-gametest-shards) || '' }}
           path: |
             self/build/run/clientGameTest/logs/
             self/build/run/clientGameTest/crash-reports/
